@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grep Master - HTML/JS Edition</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom font and scrollbar for dark theme aesthetic */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #030712; /* Slate 950 */
+        }
+        pre::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        pre::-webkit-scrollbar-thumb {
+            background-color: #1f2937; /* Slate 800 */
+            border-radius: 3px;
+        }
+        .icon {
+            display: inline-block;
+            vertical-align: middle;
+            width: 1em;
+            height: 1em;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-100 p-4 md:p-8 flex flex-col items-center">
+
+    <header class="w-full max-w-4xl mb-8 flex items-center gap-3">
+        <div class="bg-green-600 p-2 rounded-lg">
+            <i class="icon" data-lucide="search"></i>
+        </div>
+        <div>
+            <h1 class="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-green-400 to-teal-400">Grep Master</h1>
+            <p class="text-xs text-slate-400">Master the Art of Text Searching</p>
+        </div>
+    </header>
+
+    <main id="game-container" class="w-full max-w-4xl grid lg:grid-cols-2 gap-8"></main>
+
+    <script>
+        // Use Lucide Icons initialization
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initGame();
+        });
+
+        // --- Data Definitions ---
+
+        const LOG_FILE_CONTENT = [
+            "2025-11-20 INFO User logged in: alice",
+            "2025-11-20 WARNING Disk space low on /dev/sda1",
+            "2025-11-21 ERROR Database connection failed.",
+            "2025-11-21 INFO Background job started.",
+            "2025-11-22 DEBUG Checking configuration files.",
+            "2025-11-22 warning Server load high.",
+            "2025-11-23 INFO User logged out: alice",
+            "2025-11-23 ERROR critical system failure.",
+            "2025-11-24 info job finished successfully.",
+            "2025-11-24 DEBUG Request processing time: 5ms",
+        ];
+
+        const normalizeOutput = (output) => output.trim().split('\n').map(line => line.trim()).filter(line => line.length > 0).join('\n');
+
+        const CHALLENGES = [
+            {
+                id: 1,
+                title: "Find All Errors",
+                description: "Your task is to find and print all log lines that contain the exact case-sensitive word 'ERROR'.",
+                fileContent: LOG_FILE_CONTENT,
+                expectedCommand: "grep 'ERROR' logs.txt",
+                checkFn: (output) => normalizeOutput(output) === "2025-11-21 ERROR Database connection failed.\n2025-11-23 ERROR critical system failure.",
+                hint: "Use the pattern directly, ensuring case matches.",
+            },
+            {
+                id: 2,
+                title: "Ignore Case",
+                description: "Find all lines containing any form of the word 'info' (e.g., 'INFO', 'info', 'InFo').",
+                fileContent: LOG_FILE_CONTENT,
+                expectedCommand: "grep -i 'info' logs.txt",
+                checkFn: (output) => normalizeOutput(output).split('\n').length === 4,
+                hint: "You need a flag to ignore case.",
+            },
+            {
+                id: 3,
+                title: "Exclude Debugging",
+                description: "Show all log lines, but explicitly exclude (invert the match) any lines that contain the word 'DEBUG'.",
+                fileContent: LOG_FILE_CONTENT,
+                expectedCommand: "grep -v 'DEBUG' logs.txt",
+                checkFn: (output) => normalizeOutput(output).split('\n').length === 8,
+                hint: "The flag for 'invert match' starts with 'v'.",
+            },
+            {
+                id: 4,
+                title: "Numbered Warnings",
+                description: "Find all lines containing 'warning' (case-insensitive) and prefix the output with the line number.",
+                fileContent: LOG_FILE_CONTENT,
+                expectedCommand: "grep -in 'warning' logs.txt",
+                checkFn: (output) => normalizeOutput(output) === "2:2025-11-20 WARNING Disk space low on /dev/sda1\n6:2025-11-22 warning Server load high.",
+                hint: "Combine two flags: one for line numbers, one for case insensitivity.",
+            },
+            {
+                id: 5,
+                title: "Critical or Fatal",
+                description: "Find lines containing either the word 'critical' OR 'failure' (case-insensitive). Use the Extended Regex option.",
+                fileContent: LOG_FILE_CONTENT,
+                expectedCommand: "grep -Ei 'critical|failure' logs.txt",
+                checkFn: (output) => normalizeOutput(output).split('\n').length === 2,
+                hint: "Use `-E` and the pipe character `|` to represent OR.",
+            }
+        ];
+
+        let currentLevelIdx = 0;
+
+        // --- Simulation Logic (Copied from TSX) ---
+
+        function simulateGrep(command, content) {
+            if (!command.trim().startsWith('grep')) {
+                return "Error: Command must start with 'grep'";
+            }
+
+            // 1. Basic tokenization (splits by space, but keeps quoted arguments together)
+            const tokens = [];
+            let currentToken = '';
+            let inQuotes = false;
+            let inSingleQuotes = false;
+            
+            for (let i = 0; i < command.length; i++) {
+                const char = command[i];
+
+                if (char === "'" && !inQuotes) {
+                    if (currentToken.length > 0) tokens.push(currentToken);
+                    currentToken = '';
+                    inSingleQuotes = true;
+                    continue;
+                }
+                if (char === '"' && !inSingleQuotes) {
+                    if (currentToken.length > 0) tokens.push(currentToken);
+                    currentToken = '';
+                    inQuotes = true;
+                    continue;
+                }
+                
+                if (char === "'" && inSingleQuotes) {
+                    tokens.push(currentToken);
+                    currentToken = '';
+                    inSingleQuotes = false;
+                    continue;
+                }
+                if (char === '"' && inQuotes) {
+                    tokens.push(currentToken);
+                    currentToken = '';
+                    inQuotes = false;
+                    continue;
+                }
+
+                if (char === ' ' && !inQuotes && !inSingleQuotes) {
+                    if (currentToken.length > 0) {
+                        tokens.push(currentToken);
+                    }
+                    currentToken = '';
+                    continue;
+                }
+                
+                currentToken += char;
+            }
+            if (currentToken.length > 0) {
+                tokens.push(currentToken);
+            }
+
+            // 2. Extract flags and pattern
+            let pattern = '';
+            let flags = '';
+            const args = tokens.slice(1).filter(t => t !== 'logs.txt'); // Filter out 'grep' and filename
+
+            for (const arg of args) {
+                if (arg.startsWith('-') && arg.length > 1) {
+                    flags += arg.substring(1); // Combine all characters after '-'
+                } else {
+                    // The first non-flag argument is assumed to be the pattern
+                    pattern = arg;
+                    break; 
+                }
+            }
+
+            if (!pattern) {
+                return "Error: Pattern not found. Did you forget to include a search term?";
+            }
+            
+            // 3. Apply simulation logic
+            const useIgnoreCase = flags.includes('i') || flags.includes('E'); 
+            const useInvertMatch = flags.includes('v');
+            const useLineNumber = flags.includes('n');
+            const useExtendedRegex = flags.includes('E');
+
+            let processedPattern = useIgnoreCase ? pattern.toLowerCase() : pattern;
+            
+            const results = [];
+
+            content.forEach((line, index) => {
+                const lineToMatch = useIgnoreCase ? line.toLowerCase() : line;
+                let isMatch = false;
+
+                if (useExtendedRegex) {
+                    // Basic simulation for Egrep OR functionality using pipes
+                    const regexPatterns = processedPattern.split('|');
+                    isMatch = regexPatterns.some(p => lineToMatch.includes(p));
+                } else {
+                    // Simple string includes for basic grep
+                    isMatch = lineToMatch.includes(processedPattern);
+                }
+                
+                let shouldOutput = isMatch;
+                if (useInvertMatch) {
+                    shouldOutput = !isMatch;
+                }
+
+                if (shouldOutput) {
+                    const lineNumber = useLineNumber ? `${index + 1}:` : '';
+                    results.push(`${lineNumber}${line}`);
+                }
+            });
+
+            return results.join('\n');
+        }
+
+        // --- DOM Rendering and State Management ---
+
+        const dom = {
+            gameContainer: () => document.getElementById('game-container'),
+            outputPre: () => document.getElementById('output-pre'),
+            userInput: () => document.getElementById('user-input'),
+            feedbackDiv: () => document.getElementById('feedback-div'),
+            feedbackMessage: () => document.getElementById('feedback-message'),
+            nextButton: () => document.getElementById('next-button'),
+        };
+
+        function renderChallenge() {
+            const currentLevel = CHALLENGES[currentLevelIdx];
+            const container = dom.gameContainer();
+            if (!container) return;
+
+            // Determine default input for better UX
+            const defaultPattern = currentLevel.id === 1 ? "'ERROR'" : "'PATTERN'";
+            const defaultInput = `grep ${defaultPattern} logs.txt`;
+
+            container.innerHTML = `
+                <!-- Left Column: Challenge & Input -->
+                <div class="lg:col-span-1 space-y-6">
+                    <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                        <h2 class="text-xl font-bold mb-2 text-green-400">Challenge ${currentLevel.id}/${CHALLENGES.length}: ${currentLevel.title}</h2>
+                        <p class="text-slate-300 text-sm leading-relaxed mb-4">${currentLevel.description}</p>
+                        
+                        <div class="bg-slate-800 p-3 rounded-lg border border-slate-700">
+                            <p class="text-xs font-semibold text-teal-400 mb-1 flex items-center gap-1"><i class="icon" data-lucide="code" style="width:12px; height:12px;"></i> Hint:</p>
+                            <p class="text-xs font-mono text-slate-400">${currentLevel.hint}</p>
+                        </div>
+                        
+                        <div class="mt-4">
+                            <label for="user-input" class="text-sm font-semibold text-slate-200 mb-2 block">Enter your \`grep\` command:</label>
+                            <div class="flex rounded-lg overflow-hidden border-2 transition-colors focus-within:border-teal-500">
+                                <span class="bg-slate-700 p-3 text-slate-400 font-mono">~$</span>
+                                <input 
+                                    type="text"
+                                    id="user-input"
+                                    value="${defaultInput}"
+                                    class="flex-1 p-3 bg-slate-800 text-white font-mono text-sm outline-none"
+                                    placeholder="e.g., grep -i 'pattern' logs.txt"
+                                />
+                                <button 
+                                    id="run-button"
+                                    class="bg-teal-600 hover:bg-teal-500 text-white p-3 font-bold transition-colors flex items-center gap-1"
+                                    title="Run Command"
+                                >
+                                    <i class="icon" data-lucide="play" style="width:18px; height:18px;"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="feedback-div" class="mt-4 p-3 rounded-lg flex items-center gap-2 hidden">
+                            <span id="feedback-icon" class="flex-shrink-0"></span>
+                            <p id="feedback-message" class="text-sm flex-1"></p>
+                            <button id="next-button" class="hidden bg-green-600 hover:bg-green-500 text-white py-1 px-3 rounded-md font-semibold text-sm">Next Challenge</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: File & Output -->
+                <div class="lg:col-span-1 space-y-6">
+                    
+                    <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                        <h3 class="text-lg font-bold mb-3 flex items-center gap-2 text-blue-400"><i class="icon" data-lucide="file-text" style="width:18px; height:18px;"></i> logs.txt (Input File)</h3>
+                        <pre class="text-xs font-mono bg-slate-800 p-3 rounded-lg max-h-48 overflow-auto border border-slate-700/50" id="file-content-pre">
+                            ${currentLevel.fileContent.map((line, index) => 
+                                `<div class="flex"><span class="w-5 text-slate-500 select-none mr-2">${index + 1}</span><span class="text-slate-300">${line}</span></div>`
+                            ).join('')}
+                        </pre>
+                    </div>
+
+                    <div class="bg-black/70 border border-slate-800 rounded-2xl p-6 shadow-xl">
+                        <h3 class="text-lg font-bold mb-3 flex items-center gap-2 text-yellow-400"><i class="icon" data-lucide="terminal" style="width:18px; height:18px;"></i> Simulated Output</h3>
+                        <pre id="output-pre" class="text-xs font-mono bg-black p-3 rounded-lg min-h-20 max-h-48 overflow-auto border border-slate-700/50 text-white">
+                            Run a command to see the result here.
+                        </pre>
+                    </div>
+                </div>
+            `;
+            
+            // Re-initialize Lucide icons after innerHTML update
+            lucide.createIcons();
+
+            // Setup event listeners
+            document.getElementById('run-button').addEventListener('click', runCommand);
+            document.getElementById('user-input').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') runCommand();
+            });
+            dom.nextButton().addEventListener('click', nextLevel);
+        }
+
+        function runCommand() {
+            const userInput = dom.userInput().value;
+            const currentLevel = CHALLENGES[currentLevelIdx];
+            
+            const simulatedOutput = simulateGrep(userInput, currentLevel.fileContent);
+            
+            dom.outputPre().textContent = simulatedOutput || 'No matching lines found.';
+            
+            // 1. Check if the output is correct
+            const isCorrect = currentLevel.checkFn(simulatedOutput);
+
+            const feedbackDiv = dom.feedbackDiv();
+            const feedbackMessage = dom.feedbackMessage();
+            const nextButton = dom.nextButton();
+            const feedbackIcon = document.getElementById('feedback-icon');
+
+            feedbackDiv.classList.remove('hidden', 'bg-green-500/20', 'border-green-500', 'text-green-300', 'bg-red-500/20', 'border-red-500', 'text-red-300');
+            nextButton.classList.add('hidden');
+            feedbackIcon.innerHTML = ''; // Clear previous icon
+
+            if (isCorrect) {
+                feedbackMessage.textContent = "Success! That's the correct output for this challenge.";
+                feedbackDiv.classList.add('bg-green-500/20', 'border', 'border-green-500', 'text-green-300');
+                nextButton.textContent = currentLevelIdx < CHALLENGES.length - 1 ? 'Next Challenge' : 'Finish';
+                nextButton.classList.remove('hidden');
+                feedbackIcon.innerHTML = '<i class="icon" data-lucide="check" style="width:20px; height:20px;"></i>';
+            } else {
+                feedbackMessage.textContent = "Incorrect Output. Check your flags or pattern and try again.";
+                feedbackDiv.classList.add('bg-red-500/20', 'border', 'border-red-500', 'text-red-300');
+                feedbackIcon.innerHTML = '<i class="icon" data-lucide="x" style="width:20px; height:20px;"></i>';
+            }
+            lucide.createIcons();
+        }
+
+        function nextLevel() {
+            if (currentLevelIdx < CHALLENGES.length - 1) {
+                currentLevelIdx++;
+                renderChallenge();
+                // Clear output and feedback on new level
+                dom.outputPre().textContent = 'Run a command to see the result here.';
+                dom.feedbackDiv().classList.add('hidden');
+            } else {
+                // Handle game finish
+                dom.feedbackMessage().textContent = "Congratulations! You have mastered the core Grep commands!";
+                dom.nextButton().classList.add('hidden');
+                
+                // Reset after a short delay for a new game
+                setTimeout(() => {
+                    currentLevelIdx = 0;
+                    renderChallenge();
+                }, 3000);
+            }
+        }
+
+        function initGame() {
+            renderChallenge();
+        }
+    </script>
+</body>
+</html>
